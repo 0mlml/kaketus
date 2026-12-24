@@ -1,0 +1,9 @@
+# Let the user logged in at the local seat create virtual input devices
+# through /dev/uinput, so kaketus can run without root.
+#
+# Install with `make install-udev`, or copy to /etc/udev/rules.d/ and run
+#   sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
+#
+# Note: any program running as that user can then create virtual keyboards
+# and mice too. Steam's controller rules grant the same access.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"

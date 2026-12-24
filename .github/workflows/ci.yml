@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: go mod tidy
+        run: go mod tidy && git diff --exit-code go.mod go.sum
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.16
+      - name: Test (race detector)
+        run: go test -race ./...
+      - name: Test against real /dev/uinput
+        run: |
+          sudo modprobe uinput
+          sudo chmod 0666 /dev/uinput
+          KAKETUS_UINPUT_TEST=1 go test -v ./internal/gamepad/uinput/
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      # svelte-check's TypeScript 7 content mapper runs under Node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: bun install --frozen-lockfile
+      - run: bun run format:check
+      - run: bun run check
+      - run: bun run build
+
+  pre-commit:
+    name: pre-commit (generic hooks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - uses: pre-commit/action@v3.0.1
+        env:
+          # Covered by the Go and Web jobs above.
+          SKIP: golangci-lint-full,go-mod-tidy,go-test,prettier,svelte-check
+
+  build:
+    name: Build
+    needs: [go, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+      - run: make build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kaketus-linux-amd64
+          path: bin/kaketus

@@ -1,0 +1,51 @@
+# Install with `pre-commit install`. Hooks marked `language: system` expect Go
+# and Bun on PATH (the Nix dev shell provides everything).
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=512]
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
+      - id: detect-private-key
+
+  - repo: https://github.com/golangci/golangci-lint
+    rev: v2.16.0
+    hooks:
+      - id: golangci-lint-full
+
+  - repo: local
+    hooks:
+      - id: go-mod-tidy
+        name: go mod tidy
+        entry: sh -c 'go mod tidy && git diff --exit-code go.mod go.sum'
+        language: system
+        files: (\.go|go\.mod|go\.sum)$
+        pass_filenames: false
+      - id: go-test
+        name: go test
+        entry: env CGO_ENABLED=0 go test ./...
+        language: system
+        files: \.go$
+        pass_filenames: false
+      - id: prettier
+        name: prettier
+        entry: sh -c 'cd web && bun run format:check'
+        language: system
+        files: ^web/.*\.(ts|js|svelte|css|html|json|webmanifest)$
+        pass_filenames: false
+      - id: svelte-check
+        name: svelte-check
+        entry: sh -c 'cd web && bun run check'
+        language: system
+        files: ^web/.*\.(ts|svelte)$
+        pass_filenames: false
