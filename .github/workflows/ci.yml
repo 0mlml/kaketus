@@ -28,6 +28,9 @@ jobs:
         run: |
           sudo modprobe uinput
           sudo chmod 0666 /dev/uinput
+          # Let the test read back events from the devices it creates.
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-ci-input.rules
+          sudo udevadm control --reload-rules
           KAKETUS_UINPUT_TEST=1 go test -v ./internal/gamepad/uinput/
 
   web:
