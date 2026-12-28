@@ -18,8 +18,8 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: oven-sh/setup-bun@v2
-      - name: Build web app
-        run: make web
+      - name: Build web app and Windows resources
+        run: make web winres
       - name: Build binaries
         run: |
           set -euo pipefail
@@ -34,8 +34,16 @@ jobs:
             cp -r README.md LICENSE .env.example deploy "dist/${name}/"
             tar -C dist -czf "dist/${name}.tar.gz" "${name}"
           done
-          (cd dist && sha256sum ./*.tar.gz > SHA256SUMS)
+          # ViGEmBus, the Windows backend, is x64 only.
+          name="kaketus_${version}_windows_amd64"
+          mkdir -p "dist/${name}"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -X main.version=${version}" \
+            -o "dist/${name}/kaketus.exe" ./cmd/kaketus
+          cp README.md LICENSE .env.example "dist/${name}/"
+          (cd dist && zip -qr "${name}.zip" "${name}")
+          (cd dist && sha256sum ./*.tar.gz ./*.zip > SHA256SUMS)
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/SHA256SUMS --generate-notes --verify-tag
+        run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --generate-notes --verify-tag

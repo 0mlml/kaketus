@@ -2,13 +2,15 @@
 
 **Turn your friends' phones into game controllers.**
 
-kaketus runs on the Linux computer your game runs on. Everyone scans a QR code,
+kaketus runs on the Linux or Windows computer your game runs on. Everyone scans a QR code,
 gets a touch gamepad in their phone's browser, and the game sees a normal
-controller for each player. You don't need an app or an account, and it runs without root.
+controller for each player. You don't need an app or an account, and it runs
+without root or administrator rights.
 
 - **Real controllers for the game.** Each phone becomes its own virtual Xbox 360,
-  DualShock 4 or generic gamepad (via Linux `uinput`), so it works with Steam,
-  Proton/Wine, SDL and native games, including rumble.
+  DualShock 4 or generic gamepad (via `uinput` on Linux, ViGEmBus on Windows),
+  so it works with Steam, Proton/Wine, SDL, XInput and native games, including
+  rumble.
 - **Layouts per game.** Pick the controls a game needs from the admin page: a full
   controller, a stick and two buttons, a d-pad, or one giant buzzer. You can also
   build your own in the drag-and-drop editor.
@@ -27,6 +29,11 @@ controller for each player. You don't need an app or an account, and it runs wit
 | ![Join screen with QR code and PIN](docs/images/join-screen.png) | ![Admin players page with live input](docs/images/admin-players.png) |
 
 ## Quick start
+
+> **On Windows?** Follow [docs/windows-setup.md](docs/windows-setup.md): install
+> the ViGEmBus driver once, then double-click `kaketus.exe`.
+
+The steps below are for Linux.
 
 1. **Get kaketus.** Download a release from the
    [Releases page](https://github.com/0mlml/kaketus/releases), or
@@ -109,13 +116,14 @@ To manage it from your phone, set `KAKETUS_ADMIN_PASSWORD` and
 ## Configuration
 
 Settings come from environment variables, or a `.env` file in the working
-directory (`kaketus -env path/to/file` to use another). Copy
+directory or next to the executable (`kaketus -env path/to/file` to use
+another). Copy
 [`.env.example`](.env.example) for the full list. The common ones:
 
 | Variable                   | Default                   | Meaning                                              |
 | -------------------------- | ------------------------- | ---------------------------------------------------- |
 | `KAKETUS_LISTEN`           | `:8080`                   | Listen address                                       |
-| `KAKETUS_DATA_DIR`         | `~/.local/share/kaketus`  | Saved layouts and settings                           |
+| `KAKETUS_DATA_DIR`         | `~/.local/share/kaketus`  | Saved layouts and settings (`%LOCALAPPDATA%\kaketus` on Windows) |
 | `KAKETUS_PUBLIC_URL`       | auto-detected             | Address in the QR code                               |
 | `KAKETUS_PIN`              | random, saved             | Fix the join PIN                                     |
 | `KAKETUS_MAX_PLAYERS`      | 8 (admin page)            | Fix the player limit (1–16)                          |
@@ -123,7 +131,7 @@ directory (`kaketus -env path/to/file` to use another). Copy
 | `KAKETUS_ADMIN_LOCAL_ONLY` | `true`                    | Admin page only from this computer                   |
 | `KAKETUS_RECONNECT_GRACE`  | `60s`                     | How long a dropped phone keeps its slot              |
 | `KAKETUS_TLS_CERT/KEY`     | none                      | Serve HTTPS (PWA install, wake lock)                 |
-| `KAKETUS_DRIVER`           | `uinput`                  | `fake` to test without creating devices              |
+| `KAKETUS_DRIVER`           | `auto`                    | `uinput`, `vigem`, or `fake` to test without devices |
 
 Anything you change in the admin page is saved to `settings.json` in the data
 directory. Values fixed by environment variables show as read-only there.
@@ -150,6 +158,7 @@ git clone https://github.com/0mlml/kaketus
 cd kaketus
 make            # builds web/dist and bin/kaketus (a single static binary)
 ./bin/kaketus
+make build-windows   # cross-compiles bin/kaketus.exe
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow, tests and
@@ -157,7 +166,8 @@ pre-commit hooks.
 
 ## How it works
 
-The Go server creates one `uinput` device per phone and serves the web apps,
+The Go server creates one virtual controller per phone (through `uinput` on
+Linux, ViGEmBus on Windows) and serves the web apps,
 which are embedded in the binary. Phones talk to it over a WebSocket and send
 the full controller state in an 18-byte binary frame on every change, plus 20
 times a second while something is held. See

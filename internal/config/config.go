@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +22,7 @@ import (
 type Config struct {
 	Listen              string        // KAKETUS_LISTEN
 	DataDir             string        // KAKETUS_DATA_DIR
-	Driver              string        // KAKETUS_DRIVER: uinput | fake
+	Driver              string        // KAKETUS_DRIVER: auto | uinput | vigem | fake
 	PublicURL           string        // KAKETUS_PUBLIC_URL
 	AdminPassword       string        // KAKETUS_ADMIN_PASSWORD
 	AdminLocalOnly      bool          // KAKETUS_ADMIN_LOCAL_ONLY
@@ -54,7 +56,7 @@ func Load(envFile string) (*Config, error) {
 	c := &Config{
 		Listen:              env("KAKETUS_LISTEN", ":8080"),
 		DataDir:             env("KAKETUS_DATA_DIR", defaultDataDir()),
-		Driver:              env("KAKETUS_DRIVER", "uinput"),
+		Driver:              env("KAKETUS_DRIVER", "auto"),
 		PublicURL:           strings.TrimRight(env("KAKETUS_PUBLIC_URL", ""), "/"),
 		AdminPassword:       env("KAKETUS_ADMIN_PASSWORD", ""),
 		DefaultLayout:       env("KAKETUS_DEFAULT_LAYOUT", ""),
@@ -103,9 +105,9 @@ func Load(envFile string) (*Config, error) {
 		errs = append(errs, errors.New("KAKETUS_TLS_CERT and KAKETUS_TLS_KEY must be set together"))
 	}
 	switch c.Driver {
-	case "uinput", "fake":
+	case "auto", "uinput", "vigem", "fake":
 	default:
-		errs = append(errs, fmt.Errorf("KAKETUS_DRIVER: unknown driver %q (uinput, fake)", c.Driver))
+		errs = append(errs, fmt.Errorf("KAKETUS_DRIVER: unknown driver %q (auto, uinput, vigem, fake)", c.Driver))
 	}
 	return c, errors.Join(errs...)
 }
@@ -120,13 +122,18 @@ func env(key, def string) string {
 	return def
 }
 
-// defaultDataDir is $XDG_DATA_HOME/kaketus, falling back to ./data.
+// defaultDataDir is %LOCALAPPDATA%\kaketus on Windows and
+// $XDG_DATA_HOME/kaketus elsewhere, falling back to ./data.
 func defaultDataDir() string {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return d + "/kaketus"
+	if runtime.GOOS == "windows" {
+		if d := os.Getenv("LOCALAPPDATA"); d != "" {
+			return filepath.Join(d, "kaketus")
+		}
+	} else if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return filepath.Join(d, "kaketus")
 	}
 	if h, err := os.UserHomeDir(); err == nil {
-		return h + "/.local/share/kaketus"
+		return filepath.Join(h, ".local", "share", "kaketus")
 	}
 	return "data"
 }
