@@ -17,6 +17,7 @@
 | `cmd/kaketus`         | Wiring, `serve` and `probe` commands, terminal banner with QR code                         |
 | `internal/gamepad`    | Canonical `State`, device `Profile`s (IDs, evdev codes, ranges), `Driver`/`Device` interfaces |
 | `internal/gamepad/uinput` | Pure-Go uinput backend (ioctls via `x/sys/unix`), including force-feedback uploads     |
+| `internal/gamepad/vigem`  | Pure-Go Windows backend talking to the ViGEmBus driver through `DeviceIoControl`; no cgo or DLL |
 | `internal/gamepad/fake`   | In-memory backend for tests and `KAKETUS_DRIVER=fake`                                  |
 | `internal/protocol`   | Wire messages shared with `web/src/lib/protocol.ts`                                        |
 | `internal/hub`        | Players, slots, reconnect tokens, device lifecycle, input routing, admin actions           |
@@ -98,6 +99,14 @@ that the laptop registers with a secret.
 
 ## Porting to other platforms
 
-Only `internal/gamepad/uinput` is Linux-specific. A Windows backend could
-implement `gamepad.Driver` on top of ViGEmBus, and a macOS backend would need a
-virtual HID driver. Profiles carry USB IDs that any backend can reuse.
+`internal/gamepad/uinput` (Linux) and `internal/gamepad/vigem` (Windows) are
+the only platform-specific backends; `KAKETUS_DRIVER=auto` picks the one for
+the current OS. Each has a stub for other platforms so everything builds
+everywhere. ViGEmBus can only emulate an Xbox 360 or DualShock 4 controller, so
+the `generic` profile is an Xbox 360 controller on Windows; its report
+encoding lives in `vigem/report.go` and is tested on every platform. The
+Windows-only bits of `cmd/kaketus` (`console_windows.go`) detect a double-click
+launch, open the admin page, and keep the console open on errors.
+
+A macOS backend would need a virtual HID driver. Profiles carry USB IDs that any
+backend can reuse.

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/0mlml/kaketus/internal/gamepad"
 	"github.com/0mlml/kaketus/internal/gamepad/fake"
 	"github.com/0mlml/kaketus/internal/gamepad/uinput"
+	"github.com/0mlml/kaketus/internal/gamepad/vigem"
 	"github.com/0mlml/kaketus/internal/httpapi"
 	"github.com/0mlml/kaketus/internal/hub"
 	"github.com/0mlml/kaketus/internal/layout"
@@ -57,9 +59,32 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kaketus:", err)
+		if standalone {
+			explainAndWait(err)
+		}
 		os.Exit(1)
 	}
 }
+
+// standalone is set when kaketus owns its console window, i.e. it was
+// started by double-clicking it on Windows rather than from a terminal. The
+// window then closes as soon as kaketus exits, so errors must wait for the
+// user to read them.
+var standalone = ownsConsole()
+
+func explainAndWait(err error) {
+	if errors.Is(err, gamepad.ErrUnavailable) && platformDriver() == "vigem" {
+		fmt.Fprintln(os.Stderr, "\nkaketus needs the free ViGEmBus driver to create game controllers.")
+		fmt.Fprint(os.Stderr, "Press Enter to open its download page, or close this window. ")
+		waitEnter()
+		_ = openBrowser(vigem.DownloadURL)
+		return
+	}
+	fmt.Fprint(os.Stderr, "\nPress Enter to close this window. ")
+	waitEnter()
+}
+
+func waitEnter() { _, _ = fmt.Scanln() }
 
 func usage() {
 	fmt.Fprint(os.Stderr, `Usage: kaketus [command] [flags]
@@ -78,23 +103,77 @@ func newLogger(level slog.Level) *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 }
 
+// platformDriver is the real backend for this OS.
+func platformDriver() string {
+	if runtime.GOOS == "windows" {
+		return "vigem"
+	}
+	return "uinput"
+}
+
+type checkedDriver interface {
+	gamepad.Driver
+	Check() error
+}
+
+// realDriver returns the named backend ("auto" for the platform's) after
+// checking that it works on this host.
+func realDriver(name string, log *slog.Logger) (gamepad.Driver, error) {
+	if name == "auto" || name == "" {
+		name = platformDriver()
+	}
+	var d checkedDriver
+	switch name {
+	case "vigem":
+		d = &vigem.Driver{Log: log}
+	default:
+		d = &uinput.Driver{Log: log}
+	}
+	if err := d.Check(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 func newDriver(cfg *config.Config, log *slog.Logger) (gamepad.Driver, error) {
 	if cfg.Driver == "fake" {
 		return &fake.Driver{Log: log}, nil
 	}
-	d := &uinput.Driver{Log: log}
-	if err := d.Check(); err != nil {
+	d, err := realDriver(cfg.Driver, log)
+	if err != nil {
 		return nil, fmt.Errorf("%w\n(set KAKETUS_DRIVER=fake to run without creating real devices)", err)
 	}
 	return d, nil
 }
 
+// findEnvFile returns path, or the file of that name next to the executable
+// if path is relative and missing from the working directory. A double-click
+// or a shortcut does not always start kaketus in its own folder.
+func findEnvFile(path string) string {
+	if fileExists(path) || filepath.IsAbs(path) {
+		return path
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return path
+	}
+	if alt := filepath.Join(filepath.Dir(exe), path); fileExists(alt) {
+		return alt
+	}
+	return path
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func serve(args []string) error {
 	fl := flag.NewFlagSet("serve", flag.ExitOnError)
-	envFile := fl.String("env", ".env", "path to a .env file (ignored if missing)")
+	envFile := fl.String("env", ".env", "path to a .env file (ignored if missing; also looked for next to the executable)")
 	_ = fl.Parse(args)
 
-	cfg, err := config.Load(*envFile)
+	cfg, err := config.Load(findEnvFile(*envFile))
 	if err != nil {
 		return err
 	}
@@ -145,6 +224,17 @@ func serve(args []string) error {
 	case <-time.After(100 * time.Millisecond):
 	}
 	banner(srv, settings, cfg, drv)
+	if standalone {
+		// Started by double-click: show the admin page, which has the join
+		// screen, instead of expecting the user to type a URL.
+		fmt.Println("  Opening the admin page in your browser. Close this window to stop kaketus.")
+		fmt.Println("  If Windows asks about the firewall, allow access on private networks so")
+		fmt.Println("  phones can connect.")
+		fmt.Println()
+		if err := openBrowser(adminURL(cfg)); err != nil {
+			log.Warn("could not open browser", "err", err)
+		}
+	}
 
 	select {
 	case err := <-errc:
@@ -161,8 +251,8 @@ func serve(args []string) error {
 	return nil
 }
 
-func banner(srv *httpapi.Server, settings *config.SettingsStore, cfg *config.Config, drv gamepad.Driver) {
-	join := srv.JoinURLWithPIN()
+// adminURL is the admin page as reached from this machine.
+func adminURL(cfg *config.Config) string {
 	scheme := "http"
 	if cfg.TLS() {
 		scheme = "https"
@@ -171,13 +261,18 @@ func banner(srv *httpapi.Server, settings *config.SettingsStore, cfg *config.Con
 	if _, p, err := splitPort(cfg.Listen); err == nil {
 		port = p
 	}
+	return fmt.Sprintf("%s://localhost:%s/admin", scheme, port)
+}
+
+func banner(srv *httpapi.Server, settings *config.SettingsStore, cfg *config.Config, drv gamepad.Driver) {
+	join := srv.JoinURLWithPIN()
 	if q, err := qrcode.New(join, qrcode.Low); err == nil {
 		fmt.Println(q.ToSmallString(false))
 	}
 	fmt.Printf("  kaketus %s (driver: %s)\n\n", version, drv.Name())
 	fmt.Printf("  Players:  open %s\n", srv.JoinURL())
 	fmt.Printf("            PIN %s  (or scan the QR code above)\n", settings.Get().PIN)
-	fmt.Printf("  Admin:    %s://localhost:%s/admin\n\n", scheme, port)
+	fmt.Printf("  Admin:    %s\n\n", adminURL(cfg))
 }
 
 func splitPort(addr string) (string, string, error) {
@@ -193,14 +288,16 @@ func probe(args []string) error {
 	fl := flag.NewFlagSet("probe", flag.ExitOnError)
 	profileID := fl.String("profile", gamepad.DefaultProfile, "device profile: xbox360, dualshock4 or generic")
 	duration := fl.Duration("duration", 15*time.Second, "how long to run")
+	driver := fl.String("driver", "auto", "backend: auto, uinput or vigem")
 	_ = fl.Parse(args)
 
 	p, ok := gamepad.Profiles[*profileID]
 	if !ok {
 		return fmt.Errorf("unknown profile %q", *profileID)
 	}
-	drv := &uinput.Driver{}
-	if err := drv.Check(); err != nil {
+
+	drv, err := realDriver(*driver, nil)
+	if err != nil {
 		return err
 	}
 	dev, err := drv.Create(p, "Kaketus Probe")
@@ -209,7 +306,11 @@ func probe(args []string) error {
 	}
 	defer dev.Close()
 	fmt.Printf("Created %q as %s (%s, %04x:%04x).\n", "Kaketus Probe", dev.Info(), p.Name, p.Vendor, p.Product)
-	fmt.Println("Watch it with evtest, jstest-gtk, or your game's controller settings. Ctrl-C to stop.")
+	if runtime.GOOS == "windows" {
+		fmt.Println(`Watch it in "Set up USB game controllers" (run joy.cpl) or your game's controller settings. Ctrl-C to stop.`)
+	} else {
+		fmt.Println("Watch it with evtest, jstest-gtk, or your game's controller settings. Ctrl-C to stop.")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

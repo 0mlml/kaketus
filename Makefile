@@ -7,14 +7,27 @@ PREFIX  ?= $(HOME)/.local
 
 export CGO_ENABLED = 0
 LDFLAGS := -s -w -X main.version=$(VERSION)
+# Windows file versions must be numeric: v1.2.3-4-gabc -> 1.2.3
+WINVER  := $(or $(shell echo '$(VERSION)' | sed -E 's/^v//; s/[^0-9.].*//; s/\.$$//'),0.0.0)
 
-.PHONY: all build web run dev-server dev-web test test-uinput lint fmt check install install-udev clean
+.PHONY: all build build-windows winres web run dev-server dev-web test test-uinput lint fmt check install install-udev clean
 
 all: build
 
 ## build: build the web app and the kaketus binary into bin/
 build: web
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/kaketus
+
+## build-windows: cross-compile bin/kaketus.exe for 64-bit Windows
+build-windows: web winres
+	GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/kaketus.exe ./cmd/kaketus
+
+## winres: generate the Windows icon and version resources
+winres:
+	cd cmd/kaketus && $(GO) tool go-winres simply --arch amd64 --manifest cli \
+		--icon ../../web/public/icon-512.png --product-name kaketus \
+		--file-description "kaketus - phones as gamepads" --original-filename kaketus.exe \
+		--product-version $(WINVER) --file-version $(WINVER)
 
 web/node_modules: web/package.json web/bun.lock
 	cd web && $(BUN) install --frozen-lockfile
@@ -71,5 +84,5 @@ install-udev:
 	sudo udevadm trigger --name-match=uinput
 
 clean:
-	rm -rf bin web/node_modules
+	rm -rf bin web/node_modules cmd/kaketus/rsrc_windows_*.syso
 	find web/dist -mindepth 1 ! -name .gitkeep -delete

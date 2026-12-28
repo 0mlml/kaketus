@@ -42,7 +42,10 @@ pre-commit run -a  # everything the hooks run
 ```
 
 CI runs the same checks, plus `go test -race` and the uinput integration test
-on a GitHub runner.
+on a GitHub runner, and lint and tests on a Windows runner. To check Windows
+code from Linux, use `GOOS=windows go vet ./...` and
+`GOOS=windows golangci-lint run`; `make build-windows` produces a `.exe` to try
+on a Windows machine with [ViGEmBus](docs/windows-setup.md) installed.
 
 ## Conventions
 
@@ -56,5 +59,5 @@ on a GitHub runner.
 
 ## Releases
 
-Pushing a `v*` tag builds Linux amd64/arm64 archives and publishes a GitHub
-release (`.github/workflows/release.yml`).
+Pushing a `v*` tag builds Linux amd64/arm64 archives and a Windows amd64 zip,
+and publishes a GitHub release (`.github/workflows/release.yml`).

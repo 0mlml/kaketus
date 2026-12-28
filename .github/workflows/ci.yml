@@ -31,6 +31,22 @@ jobs:
           sudo modprobe uinput
           sudo env "PATH=$PATH" KAKETUS_UINPUT_TEST=1 go test -v ./internal/gamepad/uinput/
 
+  go-windows:
+    name: Go (Windows)
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16
+      - name: Test
+        run: go test ./...
+
   web:
     name: Web
     runs-on: ubuntu-latest
@@ -63,9 +79,18 @@ jobs:
           SKIP: golangci-lint-full,go-mod-tidy,go-test,prettier,svelte-check
 
   build:
-    name: Build
-    needs: [go, web]
+    name: Build (${{ matrix.os }})
+    needs: [go, go-windows, web]
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - os: linux
+            target: build
+            artifact: bin/kaketus
+          - os: windows
+            target: build-windows
+            artifact: bin/kaketus.exe
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,8 +99,8 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: oven-sh/setup-bun@v2
-      - run: make build
+      - run: make ${{ matrix.target }}
       - uses: actions/upload-artifact@v7
         with:
-          name: kaketus-linux-amd64
-          path: bin/kaketus
+          name: kaketus-${{ matrix.os }}-amd64
+          path: ${{ matrix.artifact }}
